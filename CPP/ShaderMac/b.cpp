@@ -10,9 +10,7 @@ static GLfloat time = 0.0;
 
 void display() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glLoadIdentity();
 
-    glUseProgram(shaderProgram);
     glUniform1f(timeLocation, time);
 
     glBegin(GL_QUADS);
@@ -72,9 +70,9 @@ int main(int argc, char** argv) {
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH);
     glutInitWindowSize(800, 600);
     glutCreateWindow("Shader Animation");
+    init();
     glutDisplayFunc(display);
     glutIdleFunc(idle);
-    init();
     glutMainLoop();
     return 0;
 }
