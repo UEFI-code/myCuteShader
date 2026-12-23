@@ -15,8 +15,10 @@ static GLint quakeLocation;
 static GLint impactLocation;
 static GLfloat animationTime = 0.0f;
 static GLfloat cameraZ = 0.0f;
+static GLfloat targetCameraZ = 0.0f;
 static GLfloat windowWidth = 800.0f;
 static GLfloat windowHeight = 600.0f;
+static int lastMovementUpdateMs = 0;
 static int quakeStartTimeMs = 0;
 static int quakeEndTimeMs = 0;
 static int nextQuakeTimeMs = 0;
@@ -59,6 +61,14 @@ void display() {
 
 void idle() {
     animationTime += 0.01f;
+    int now = glutGet(GLUT_ELAPSED_TIME);
+    if (lastMovementUpdateMs == 0) {
+        lastMovementUpdateMs = now;
+    }
+    GLfloat deltaTime = (GLfloat)(now - lastMovementUpdateMs) * 0.001f;
+    lastMovementUpdateMs = now;
+    GLfloat movementBlend = 1.0f - expf(-deltaTime * 18.0f);
+    cameraZ += (targetCameraZ - cameraZ) * movementBlend;
     glutPostRedisplay();
 }
 
@@ -87,7 +97,7 @@ void reshape(int width, int height) {
 
 void special(int key, int, int) {
     if (key == GLUT_KEY_UP) {
-        cameraZ += 0.45f;
+        targetCameraZ += 0.12f;
     }
 }
 
