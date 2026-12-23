@@ -1,0 +1,184 @@
+#include <GLUT/glut.h>
+#include <OpenGL/gl.h>
+#include <OpenGL/glu.h>
+#include <math.h>
+#include <stdio.h>
+
+static GLuint shaderProgram;
+static GLint timeLocation;
+static GLint resolutionLocation;
+static GLfloat time = 0.0f;
+static GLfloat windowWidth = 800.0f;
+static GLfloat windowHeight = 600.0f;
+
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glUniform1f(timeLocation, time);
+    glUniform2f(resolutionLocation, windowWidth, windowHeight);
+
+    glBegin(GL_QUADS);
+        glVertex2f(-1.0f, -1.0f);
+        glVertex2f(1.0f, -1.0f);
+        glVertex2f(1.0f, 1.0f);
+        glVertex2f(-1.0f, 1.0f);
+    glEnd();
+
+    glutSwapBuffers();
+}
+
+void idle() {
+    time += 0.01f;
+    glutPostRedisplay();
+}
+
+void reshape(int width, int height) {
+    windowWidth = (GLfloat)width;
+    windowHeight = (GLfloat)height;
+    glViewport(0, 0, width, height);
+}
+
+GLuint compileShader(GLenum type, const char* source) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, NULL);
+    glCompileShader(shader);
+
+    GLint compiled = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+    if (!compiled) {
+        char log[2048];
+        GLsizei length = 0;
+        glGetShaderInfoLog(shader, sizeof(log), &length, log);
+        fprintf(stderr, "Shader compilation failed: %.*s\n", (int)length, log);
+    }
+    return shader;
+}
+
+void init() {
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+
+    const char* vertexShaderSource =
+        "#version 120\n"
+        "void main() {\n"
+        "    gl_Position = gl_Vertex;\n"
+        "}\n";
+
+    const char* fragmentShaderSource =
+        "#version 120\n"
+        "uniform float time;\n"
+        "uniform vec2 resolution;\n"
+        "float hash(float n) {\n"
+        "    return fract(sin(n) * 43758.5453);\n"
+        "}\n"
+        "vec2 warpCorridor(vec3 p) {\n"
+        "    float swayX = 0.22 * sin(p.z * 0.30 - time * 0.70) + 0.09 * sin(p.z * 0.73 + time * 0.40);\n"
+        "    float swayY = 0.12 * sin(p.z * 0.25 + time * 0.52) + 0.05 * sin(p.z * 0.61 - time * 0.50);\n"
+        "    float rippleX = 1.0 + 0.10 * sin(p.z * 0.54 - time * 0.90);\n"
+        "    float rippleY = 1.0 + 0.06 * sin(p.z * 0.47 + time * 0.80);\n"
+        "    return vec2((p.x - swayX) * rippleX, (p.y - swayY) * rippleY);\n"
+        "}\n"
+        "float gridLine(float x, float scale, float width) {\n"
+        "    float d = abs(fract(x * scale + 0.5) - 0.5);\n"
+        "    return 1.0 - smoothstep(width, width + 0.018, d);\n"
+        "}\n"
+        "void main() {\n"
+        "    vec2 uv = (gl_FragCoord.xy / resolution) * 2.0 - 1.0;\n"
+        "    uv.x *= resolution.x / resolution.y;\n"
+        "    vec3 ray = normalize(vec3(uv.x * 0.82, uv.y * 0.72, 1.0));\n"
+        "    vec3 origin = vec3(0.0, 0.0, 0.0);\n"
+        "    float travel = 0.0;\n"
+        "    vec3 p = origin;\n"
+        "    vec2 q = vec2(0.0);\n"
+        "    bool hit = false;\n"
+        "    bool endWall = false;\n"
+        "    for (int i = 0; i < 140; ++i) {\n"
+        "        p = origin + ray * travel;\n"
+        "        if (p.z > 42.0) { endWall = true; break; }\n"
+        "        q = warpCorridor(p);\n"
+        "        float side = abs(1.18 - abs(q.x));\n"
+        "        float floorCeiling = abs(0.96 - abs(q.y));\n"
+        "        float d = min(side, floorCeiling);\n"
+        "        if (d < 0.003) { hit = true; break; }\n"
+        "        travel += max(d * 0.58, 0.008);\n"
+        "    }\n"
+        "    vec3 color = vec3(0.0);\n"
+        "    if (hit) {\n"
+        "        float sideDist = abs(1.18 - abs(q.x));\n"
+        "        bool sideWall = sideDist < abs(0.96 - abs(q.y));\n"
+        "        bool ceiling = q.y > 0.0;\n"
+        "        float seam = max(gridLine(p.z, 0.48, 0.012), gridLine(sideWall ? q.y : q.x, 3.2, 0.018));\n"
+        "        float rail = 1.0 - smoothstep(0.015, 0.045, abs(abs(q.x) - 0.78));\n"
+        "        if (sideWall) {\n"
+        "            color = vec3(0.008, 0.018, 0.026) + vec3(0.0, 0.11, 0.16) * seam * 0.45;\n"
+        "        } else if (ceiling) {\n"
+        "            float panelGlow = 0.5 + 0.5 * sin(p.z * 1.3 + time * 0.8);\n"
+        "            color = vec3(0.018, 0.25, 0.32) + vec3(0.035, 0.24, 0.27) * panelGlow;\n"
+        "            color += vec3(0.015, 0.19, 0.22) * seam;\n"
+        "        } else {\n"
+        "            color = vec3(0.045, 0.022, 0.012) + vec3(0.16, 0.075, 0.028) * seam * 0.42;\n"
+        "            color += vec3(0.20, 0.09, 0.035) * rail * 0.35;\n"
+        "        }\n"
+        "        float event = floor(time / 2.5);\n"
+        "        float phase = mod(time, 2.5);\n"
+        "        float flash = (1.0 - smoothstep(0.10, 0.31, phase)) * smoothstep(0.0, 0.025, phase);\n"
+        "        float spread = smoothstep(0.0, 0.21, phase);\n"
+        "        float flow = hash(event + 8.3) < 0.5 ? 1.0 : -1.0;\n"
+        "        float depth = clamp(p.z / 40.0, 0.0, 1.0);\n"
+        "        float progress = flow > 0.0 ? depth : 1.0 - depth;\n"
+        "        float edgeX = hash(event + 13.7) < 0.5 ? -1.08 : 1.08;\n"
+        "        float centerX = (hash(event + 41.3) - 0.5) * 0.76;\n"
+        "        float jag = (0.055 * sin(p.z * 5.3 + event * 3.1) + 0.025 * sin(p.z * 14.1 + event)) * sin(progress * 3.14159);\n"
+        "        float mainPathX = mix(edgeX, centerX, progress) + jag;\n"
+        "        float leftAge = clamp((progress - 0.18) * 1.5, 0.0, 1.0);\n"
+        "        float rightAge = clamp((progress - 0.38) * 1.6, 0.0, 1.0);\n"
+        "        float leftForkX = mainPathX - 1.05 * leftAge + 0.035 * sin(p.z * 8.7 + event * 2.0) * leftAge;\n"
+        "        float rightForkX = mainPathX + 1.05 * rightAge + 0.035 * sin(p.z * 9.3 + event * 2.7) * rightAge;\n"
+        "        float boltDist = abs(q.x - mainPathX);\n"
+        "        boltDist = min(boltDist, mix(10.0, abs(q.x - leftForkX), step(0.18, progress)));\n"
+        "        boltDist = min(boltDist, mix(10.0, abs(q.x - rightForkX), step(0.38, progress)));\n"
+        "        float inBolt = (sideWall ? 0.0 : 1.0) * (1.0 - smoothstep(spread, spread + 0.045, progress));\n"
+        "        float lightning = exp(-boltDist * 75.0) * inBolt * flash;\n"
+        "        float glow = exp(-boltDist * 5.5) * inBolt * flash;\n"
+        "        color += vec3(1.0, 0.018, 0.035) * lightning * 3.2;\n"
+        "        color += vec3(0.8, 0.008, 0.025) * glow * 0.8;\n"
+        "        float fog = exp(-travel * 0.025);\n"
+        "        color = mix(vec3(0.002, 0.009, 0.014), color, fog);\n"
+        "    } else if (endWall) {\n"
+        "        color = vec3(0.006, 0.025, 0.034);\n"
+        "    }\n"
+        "    float vignette = 1.0 - 0.22 * dot(uv, uv);\n"
+        "    gl_FragColor = vec4(color * max(vignette, 0.0), 1.0);\n"
+        "}\n";
+
+    GLuint vertexShader = compileShader(GL_VERTEX_SHADER, vertexShaderSource);
+    GLuint fragmentShader = compileShader(GL_FRAGMENT_SHADER, fragmentShaderSource);
+    shaderProgram = glCreateProgram();
+    glAttachShader(shaderProgram, vertexShader);
+    glAttachShader(shaderProgram, fragmentShader);
+    glLinkProgram(shaderProgram);
+
+    GLint linked = GL_FALSE;
+    glGetProgramiv(shaderProgram, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        char log[2048];
+        GLsizei length = 0;
+        glGetProgramInfoLog(shaderProgram, sizeof(log), &length, log);
+        fprintf(stderr, "Shader program link failed: %.*s\n", (int)length, log);
+    }
+
+    glUseProgram(shaderProgram);
+    timeLocation = glGetUniformLocation(shaderProgram, "time");
+    resolutionLocation = glGetUniformLocation(shaderProgram, "resolution");
+}
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH);
+    glutInitWindowSize(800, 600);
+    glutCreateWindow("MSM8960 - Interconnect Hell - Signal Lines");
+    init();
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutIdleFunc(idle);
+    glutMainLoop();
+    return 0;
+}
