@@ -1,6 +1,5 @@
 #include <GLUT/glut.h>
 #include <OpenGL/gl.h>
-#include <OpenGL/glu.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,7 +40,7 @@ void display() {
         impact = expf(-progress * 3.2f);
     }
 
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT);
     glUniform1f(timeLocation, animationTime);
     glUniform1f(realTimeLocation, (GLfloat)now * 0.001f);
     glUniform2f(resolutionLocation, windowWidth, windowHeight);
@@ -85,7 +84,6 @@ void updateEvents(int) {
         nextImpactTimeMs = impactEndTimeMs + 1000 + rand() % 9000;
     }
 
-    glutPostRedisplay();
     glutTimerFunc(16, updateEvents, 0);
 }
 
@@ -280,7 +278,7 @@ void init() {
 
 int main(int argc, char** argv) {
     glutInit(&argc, argv);
-    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA);
     glutInitWindowSize(800, 600);
     glutCreateWindow("MSM8960 - Interconnect Hell - Signal Lines");
     srand((unsigned int)time(NULL));
