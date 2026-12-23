@@ -7,7 +7,9 @@
 static GLuint shaderProgram;
 static GLint timeLocation;
 static GLint resolutionLocation;
+static GLint cameraZLocation;
 static GLfloat time = 0.0f;
+static GLfloat cameraZ = 0.0f;
 static GLfloat windowWidth = 800.0f;
 static GLfloat windowHeight = 600.0f;
 
@@ -15,6 +17,7 @@ void display() {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glUniform1f(timeLocation, time);
     glUniform2f(resolutionLocation, windowWidth, windowHeight);
+    glUniform1f(cameraZLocation, cameraZ);
 
     glBegin(GL_QUADS);
         glVertex2f(-1.0f, -1.0f);
@@ -35,6 +38,12 @@ void reshape(int width, int height) {
     windowWidth = (GLfloat)width;
     windowHeight = (GLfloat)height;
     glViewport(0, 0, width, height);
+}
+
+void special(int key, int, int) {
+    if (key == GLUT_KEY_UP) {
+        cameraZ += 0.45f;
+    }
 }
 
 GLuint compileShader(GLenum type, const char* source) {
@@ -66,6 +75,7 @@ void init() {
         "#version 120\n"
         "uniform float time;\n"
         "uniform vec2 resolution;\n"
+        "uniform float cameraZ;\n"
         "float hash(float n) {\n"
         "    return fract(sin(n) * 43758.5453);\n"
         "}\n"
@@ -84,7 +94,7 @@ void init() {
         "    vec2 uv = (gl_FragCoord.xy / resolution) * 2.0 - 1.0;\n"
         "    uv.x *= resolution.x / resolution.y;\n"
         "    vec3 ray = normalize(vec3(uv.x * 0.82, uv.y * 0.72, 1.0));\n"
-        "    vec3 origin = vec3(0.0, 0.0, 0.0);\n"
+        "    vec3 origin = vec3(0.0, 0.0, cameraZ);\n"
         "    float travel = 0.0;\n"
         "    vec3 p = origin;\n"
         "    vec2 q = vec2(0.0);\n"
@@ -92,7 +102,7 @@ void init() {
         "    bool endWall = false;\n"
         "    for (int i = 0; i < 140; ++i) {\n"
         "        p = origin + ray * travel;\n"
-        "        if (p.z > 42.0) { endWall = true; break; }\n"
+        "        if (p.z > cameraZ + 42.0) { endWall = true; break; }\n"
         "        q = warpCorridor(p);\n"
         "        float side = abs(1.18 - abs(q.x));\n"
         "        float floorCeiling = abs(0.96 - abs(q.y));\n"
@@ -122,7 +132,7 @@ void init() {
         "        float flash = (1.0 - smoothstep(0.10, 0.31, phase)) * smoothstep(0.0, 0.025, phase);\n"
         "        float spread = smoothstep(0.0, 0.21, phase);\n"
         "        float flow = hash(event + 8.3) < 0.5 ? 1.0 : -1.0;\n"
-        "        float depth = clamp(p.z / 40.0, 0.0, 1.0);\n"
+        "        float depth = clamp((p.z - cameraZ) / 40.0, 0.0, 1.0);\n"
         "        float progress = flow > 0.0 ? depth : 1.0 - depth;\n"
         "        float edgeX = hash(event + 13.7) < 0.5 ? -1.08 : 1.08;\n"
         "        float centerX = (hash(event + 41.3) - 0.5) * 0.76;\n"
@@ -168,6 +178,7 @@ void init() {
     glUseProgram(shaderProgram);
     timeLocation = glGetUniformLocation(shaderProgram, "time");
     resolutionLocation = glGetUniformLocation(shaderProgram, "resolution");
+    cameraZLocation = glGetUniformLocation(shaderProgram, "cameraZ");
 }
 
 int main(int argc, char** argv) {
@@ -179,6 +190,7 @@ int main(int argc, char** argv) {
     glutDisplayFunc(display);
     glutReshapeFunc(reshape);
     glutIdleFunc(idle);
+    glutSpecialFunc(special);
     glutMainLoop();
     return 0;
 }
