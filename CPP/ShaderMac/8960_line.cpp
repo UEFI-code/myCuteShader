@@ -8,6 +8,7 @@
 
 static GLuint shaderProgram;
 static GLint timeLocation;
+static GLint realTimeLocation;
 static GLint resolutionLocation;
 static GLint cameraZLocation;
 static GLint quakeLocation;
@@ -40,6 +41,7 @@ void display() {
 
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glUniform1f(timeLocation, animationTime);
+    glUniform1f(realTimeLocation, (GLfloat)now * 0.001f);
     glUniform2f(resolutionLocation, windowWidth, windowHeight);
     glUniform1f(cameraZLocation, cameraZ);
     glUniform1f(quakeLocation, quake);
@@ -117,6 +119,7 @@ void init() {
     const char* fragmentShaderSource =
         "#version 120\n"
         "uniform float time;\n"
+        "uniform float realTime;\n"
         "uniform vec2 resolution;\n"
         "uniform float cameraZ;\n"
         "uniform float quake;\n"
@@ -141,6 +144,10 @@ void init() {
         "    uv += quake * 0.032 * vec2(sin(time * 63.0) + 0.35 * sin(time * 119.0), cos(time * 57.0) + 0.4 * cos(time * 103.0));\n"
         "    vec3 ray = normalize(vec3(uv.x * 0.82, uv.y * 0.72, 1.0));\n"
         "    vec3 origin = vec3(0.0, 0.0, cameraZ);\n"
+        "    float event = floor(time / 2.5);\n"
+        "    float phase = mod(time, 2.5);\n"
+        "    float flash = (1.0 - smoothstep(0.10, 0.31, phase)) * smoothstep(0.0, 0.025, phase);\n"
+        "    float spread = smoothstep(0.0, 0.21, phase);\n"
         "    float travel = 0.0;\n"
         "    vec3 p = origin;\n"
         "    vec2 q = vec2(0.0);\n"
@@ -173,10 +180,6 @@ void init() {
         "            color = vec3(0.045, 0.022, 0.012) + vec3(0.16, 0.075, 0.028) * seam * 0.42;\n"
         "            color += vec3(0.20, 0.09, 0.035) * rail * 0.35;\n"
         "        }\n"
-        "        float event = floor(time / 2.5);\n"
-        "        float phase = mod(time, 2.5);\n"
-        "        float flash = (1.0 - smoothstep(0.10, 0.31, phase)) * smoothstep(0.0, 0.025, phase);\n"
-        "        float spread = smoothstep(0.0, 0.21, phase);\n"
         "        float flow = hash(event + 8.3) < 0.5 ? 1.0 : -1.0;\n"
         "        float depth = clamp((p.z - cameraZ) / 40.0, 0.0, 1.0);\n"
         "        float progress = flow > 0.0 ? depth : 1.0 - depth;\n"
@@ -201,6 +204,38 @@ void init() {
         "    } else if (endWall) {\n"
         "        color = vec3(0.006, 0.025, 0.034);\n"
         "    }\n"
+        "    float verticalEvent = floor(realTime * 2.0);\n"
+        "    float verticalPhase = mod(realTime, 0.5);\n"
+        "    float verticalStrength = 0.82 + 0.38 * hash(verticalEvent + 91.7);\n"
+        "    float verticalFlash = (1.0 - smoothstep(0.08, 0.30, verticalPhase)) * smoothstep(0.0, 0.025, verticalPhase) * verticalStrength;\n"
+        "    float verticalSpread = smoothstep(0.0, 0.21, verticalPhase);\n"
+        "    float boltZ = cameraZ + 2.8 + hash(verticalEvent + 103.7) * 15.0;\n"
+        "    float boltTravel = (boltZ - origin.z) / ray.z;\n"
+        "    vec3 boltPoint = origin + ray * boltTravel;\n"
+        "    vec2 boltQ = warpCorridor(boltPoint);\n"
+        "    bool fromCeiling = hash(verticalEvent + 117.2) < 0.5;\n"
+        "    float verticalProgress = fromCeiling ? (0.96 - boltQ.y) / 1.92 : (boltQ.y + 0.96) / 1.92;\n"
+        "    float boltCenterX = (hash(verticalEvent + 131.9) - 0.5) * 0.62;\n"
+        "    float boltJag = 0.075 * sin(boltQ.y * 16.0 + verticalEvent * 3.7) + 0.04 * sin(boltQ.y * 37.0 + verticalEvent * 1.9);\n"
+        "    float boltPathX = boltCenterX + boltJag;\n"
+        "    float forkDirection = hash(verticalEvent + 149.3) < 0.5 ? -1.0 : 1.0;\n"
+        "    float forkAgeA = clamp((verticalProgress - 0.26) * 1.8, 0.0, 1.0);\n"
+        "    float forkAgeB = clamp((verticalProgress - 0.48) * 1.9, 0.0, 1.0);\n"
+        "    float forkAgeC = clamp((verticalProgress - 0.66) * 2.8, 0.0, 1.0);\n"
+        "    float forkPathA = boltPathX + forkDirection * 0.34 * forkAgeA;\n"
+        "    float forkPathB = boltPathX - forkDirection * 0.27 * forkAgeB;\n"
+        "    float forkPathC = boltPathX + forkDirection * 0.42 * forkAgeC + 0.04 * sin(boltQ.y * 29.0 + verticalEvent) * forkAgeC;\n"
+        "    float verticalDistance = abs(boltQ.x - boltPathX);\n"
+        "    verticalDistance = min(verticalDistance, mix(10.0, abs(boltQ.x - forkPathA), step(0.26, verticalProgress)));\n"
+        "    verticalDistance = min(verticalDistance, mix(10.0, abs(boltQ.x - forkPathB), step(0.48, verticalProgress)));\n"
+        "    verticalDistance = min(verticalDistance, mix(10.0, abs(boltQ.x - forkPathC), step(0.66, verticalProgress)));\n"
+        "    float verticalFront = 1.0 - smoothstep(verticalSpread, verticalSpread + 0.04, verticalProgress);\n"
+        "    float insideCorridor = (1.0 - smoothstep(1.14, 1.22, abs(boltQ.x))) * step(-0.96, boltQ.y) * step(boltQ.y, 0.96);\n"
+        "    float inView = step(boltTravel, travel + 0.025) * insideCorridor * verticalFront * verticalFlash;\n"
+        "    float verticalCore = exp(-verticalDistance * 72.0) * inView;\n"
+        "    float verticalGlow = exp(-verticalDistance * 5.0) * inView;\n"
+        "    color += vec3(1.0, 0.025, 0.04) * verticalCore * 5.2;\n"
+        "    color += vec3(0.9, 0.012, 0.025) * verticalGlow * 1.5;\n"
         "    float vignette = 1.0 - 0.22 * dot(uv, uv);\n"
         "    color *= max(vignette, 0.0);\n"
         "    color += vec3(3.6, 3.8, 4.0) * impact;\n"
@@ -226,6 +261,7 @@ void init() {
 
     glUseProgram(shaderProgram);
     timeLocation = glGetUniformLocation(shaderProgram, "time");
+    realTimeLocation = glGetUniformLocation(shaderProgram, "realTime");
     resolutionLocation = glGetUniformLocation(shaderProgram, "resolution");
     cameraZLocation = glGetUniformLocation(shaderProgram, "cameraZ");
     quakeLocation = glGetUniformLocation(shaderProgram, "quake");
