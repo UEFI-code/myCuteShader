@@ -3,21 +3,47 @@
 #include <OpenGL/glu.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 
 static GLuint shaderProgram;
 static GLint timeLocation;
 static GLint resolutionLocation;
 static GLint cameraZLocation;
-static GLfloat time = 0.0f;
+static GLint quakeLocation;
+static GLint impactLocation;
+static GLfloat animationTime = 0.0f;
 static GLfloat cameraZ = 0.0f;
 static GLfloat windowWidth = 800.0f;
 static GLfloat windowHeight = 600.0f;
+static int quakeStartTimeMs = 0;
+static int quakeEndTimeMs = 0;
+static int nextQuakeTimeMs = 0;
+static int impactStartTimeMs = 0;
+static int impactEndTimeMs = 0;
+static int nextImpactTimeMs = 0;
 
 void display() {
+    int now = glutGet(GLUT_ELAPSED_TIME);
+    GLfloat quake = 0.0f;
+    if (now < quakeEndTimeMs && quakeEndTimeMs > quakeStartTimeMs) {
+        GLfloat progress = (GLfloat)(now - quakeStartTimeMs) /
+            (GLfloat)(quakeEndTimeMs - quakeStartTimeMs);
+        quake = sinf(progress * 3.14159f);
+    }
+    GLfloat impact = 0.0f;
+    if (now < impactEndTimeMs && impactEndTimeMs > impactStartTimeMs) {
+        GLfloat progress = (GLfloat)(now - impactStartTimeMs) /
+            (GLfloat)(impactEndTimeMs - impactStartTimeMs);
+        impact = expf(-progress * 3.2f);
+    }
+
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    glUniform1f(timeLocation, time);
+    glUniform1f(timeLocation, animationTime);
     glUniform2f(resolutionLocation, windowWidth, windowHeight);
     glUniform1f(cameraZLocation, cameraZ);
+    glUniform1f(quakeLocation, quake);
+    glUniform1f(impactLocation, impact);
 
     glBegin(GL_QUADS);
         glVertex2f(-1.0f, -1.0f);
@@ -30,8 +56,25 @@ void display() {
 }
 
 void idle() {
-    time += 0.01f;
+    animationTime += 0.01f;
     glutPostRedisplay();
+}
+
+void updateEvents(int) {
+    int now = glutGet(GLUT_ELAPSED_TIME);
+    if (now >= nextQuakeTimeMs) {
+        quakeStartTimeMs = now;
+        quakeEndTimeMs = now + 450 + rand() % 800;
+        nextQuakeTimeMs = quakeEndTimeMs + 3000 + rand() % 7000;
+    }
+    if (now >= nextImpactTimeMs) {
+        impactStartTimeMs = now;
+        impactEndTimeMs = now + 250;
+        nextImpactTimeMs = impactEndTimeMs + 1000 + rand() % 9000;
+    }
+
+    glutPostRedisplay();
+    glutTimerFunc(16, updateEvents, 0);
 }
 
 void reshape(int width, int height) {
@@ -76,6 +119,8 @@ void init() {
         "uniform float time;\n"
         "uniform vec2 resolution;\n"
         "uniform float cameraZ;\n"
+        "uniform float quake;\n"
+        "uniform float impact;\n"
         "float hash(float n) {\n"
         "    return fract(sin(n) * 43758.5453);\n"
         "}\n"
@@ -93,6 +138,7 @@ void init() {
         "void main() {\n"
         "    vec2 uv = (gl_FragCoord.xy / resolution) * 2.0 - 1.0;\n"
         "    uv.x *= resolution.x / resolution.y;\n"
+        "    uv += quake * 0.032 * vec2(sin(time * 63.0) + 0.35 * sin(time * 119.0), cos(time * 57.0) + 0.4 * cos(time * 103.0));\n"
         "    vec3 ray = normalize(vec3(uv.x * 0.82, uv.y * 0.72, 1.0));\n"
         "    vec3 origin = vec3(0.0, 0.0, cameraZ);\n"
         "    float travel = 0.0;\n"
@@ -156,7 +202,10 @@ void init() {
         "        color = vec3(0.006, 0.025, 0.034);\n"
         "    }\n"
         "    float vignette = 1.0 - 0.22 * dot(uv, uv);\n"
-        "    gl_FragColor = vec4(color * max(vignette, 0.0), 1.0);\n"
+        "    color *= max(vignette, 0.0);\n"
+        "    color += vec3(3.6, 3.8, 4.0) * impact;\n"
+        "    color = vec3(1.0) - exp(-max(color, vec3(0.0)) * (1.0 + impact * 6.0));\n"
+        "    gl_FragColor = vec4(color, 1.0);\n"
         "}\n";
 
     GLuint vertexShader = compileShader(GL_VERTEX_SHADER, vertexShaderSource);
@@ -179,6 +228,8 @@ void init() {
     timeLocation = glGetUniformLocation(shaderProgram, "time");
     resolutionLocation = glGetUniformLocation(shaderProgram, "resolution");
     cameraZLocation = glGetUniformLocation(shaderProgram, "cameraZ");
+    quakeLocation = glGetUniformLocation(shaderProgram, "quake");
+    impactLocation = glGetUniformLocation(shaderProgram, "impact");
 }
 
 int main(int argc, char** argv) {
@@ -186,11 +237,16 @@ int main(int argc, char** argv) {
     glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGBA | GLUT_DEPTH);
     glutInitWindowSize(800, 600);
     glutCreateWindow("MSM8960 - Interconnect Hell - Signal Lines");
+    srand((unsigned int)time(NULL));
     init();
+    int now = glutGet(GLUT_ELAPSED_TIME);
+    nextQuakeTimeMs = now + 2500 + rand() % 6000;
+    nextImpactTimeMs = now + 2500 + rand() % 10000;
     glutDisplayFunc(display);
     glutReshapeFunc(reshape);
     glutIdleFunc(idle);
     glutSpecialFunc(special);
+    glutTimerFunc(16, updateEvents, 0);
     glutMainLoop();
     return 0;
 }
